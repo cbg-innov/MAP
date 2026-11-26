@@ -81,6 +81,7 @@ micromamba run -n map bash /MAP/SCRIPTS/MAP.sh
     --wd "\$(pwd)/map_wd"
     --cores_to_leave "\$leave"
     --overwrite
+    --no_update_check
     --sintax_cutoff '$sintax_cutoff'
 #if str($advanced.customize) == 'yes'
     --umi_overlap_min '$advanced.umi_overlap_min'

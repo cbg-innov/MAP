@@ -13,7 +13,7 @@
       and its "No BIN matching" and BOLD-index options need MAP to handle a BIN search
       with no hits and an index whose headers carry no taxonomy.
     -->
-    <token name="@TOOL_VERSION@">1.2.0</token>
+    <token name="@TOOL_VERSION@">1.2.1</token>
     <token name="@PROFILE@">24.0</token>
 
     <xml name="requirements">

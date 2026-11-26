@@ -8,7 +8,7 @@ name: map
 
 services:
   map:
-    image: ghcr.io/cbg-innov/map:latest
+    image: ghcr.io/cbg-innov/map:${MAP_VERSION:-latest}
     pull_policy: missing
     working_dir: /MAP
     volumes:

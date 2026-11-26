@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
+map_version="1.2.1"
+case " $* " in *" --version "*) echo "MAP $map_version"; exit 0 ;; esac
 umask 000
 clear
 START_TIME=$(date +%s)
 start_human=$(date "+%Y-%m-%d %H:%M:%S")
 echo -e '\n\n\n########## STARTING MAP ANALYSIS ##########'
-# v 1.1.0
 
 
 # REQUIREMENTS:
@@ -112,6 +113,8 @@ BIN_maxrejects=256 #parameter to feed VSEARCH's usearch_global command.
 mem_per_job=auto #memory useage per parallel job. 'auto' estimates RAM needs from the largest individual file (i.e., a sample). Enter a number (in GB) to override 'auto' estimate.
 mem_per_job_mult=6 # Safety multiplier applied to the largest sample file when estimating.
 
+update_check=1 # check online for a newer MAP release
+
 
 while [[ $# -gt 0 ]]; do
  case "$1" in 
@@ -153,6 +156,10 @@ while [[ $# -gt 0 ]]; do
         ;;
     --pe_reads)
         pe_reads=1
+        shift
+        ;;
+    --no_update_check)
+        update_check=0
         shift
         ;;           
     --componentreads)
@@ -306,6 +313,19 @@ for opt in BIN_maxaccepts BIN_maxhits BIN_maxrejects; do
         exit 1
     fi
 done
+
+#### MAP version and update check
+echo "MAP version: $map_version"
+update_msg=""
+if [ "$update_check" -eq 1 ]; then
+    latest_version=$(curl -fsS --max-time 5 "https://api.github.com/repos/cbg-innov/MAP/tags?per_page=100" 2>/dev/null \
+        | grep -o '"name": *"v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*"' | grep -o '[0-9][0-9.]*[0-9]' | sort -V | tail -1)
+    if [ -n "$latest_version" ] && [ "$latest_version" != "$map_version" ] \
+       && [ "$(printf '%s\n%s\n' "$map_version" "$latest_version" | sort -V | tail -1)" = "$latest_version" ]; then
+        update_msg="MAP $latest_version is available (this run uses $map_version). To update: docker compose pull (or docker pull ghcr.io/cbg-innov/map:latest); if you pinned MAP_VERSION, set it to $latest_version."
+        echo "NOTE: $update_msg"
+    fi
+fi
 
 #### Resolve relative input paths against the launch directory (BEFORE any cd) (to avoid using the full $HOME path).
 make_abs() { case "$1" in /*) printf '%s' "$1" ;; "") printf '' ;; *) printf '%s/%s' "$PWD" "$1" ;; esac; }
@@ -1904,6 +1924,7 @@ SECONDS=$(( ELAPSED % 60 ))
 echo "==============================="
 echo "Pipeline Complete"
 echo "==============================="
+echo "MAP version: ${map_version}"
 echo "Machine   : $(hostname)"
 echo "CPU Cores : $cores"
 echo "Memory    : ${mem_budget}GB usable of ${mem_total}GB (${mem_to_leave}GB left free)"
@@ -1920,6 +1941,8 @@ if [ ${#incomplete_markers[@]} -gt 0 ]; then
     echo "==============================="
     } | tee -a ./output/pipeline.log >&2
 fi
+
+[ -n "$update_msg" ] && echo "NOTE: $update_msg" | tee -a ./output/pipeline.log
 
 mv Demultiplexing_Results_* Individual_Raw_Fastq_Files* *_readcounts.txt metadata* mapping* runinfo.txt name_map.tsv ./output/
 if [ -f "rc_primers_${runid}.txt" ]; then

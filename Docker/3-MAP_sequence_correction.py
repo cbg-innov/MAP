@@ -10,6 +10,7 @@ from Bio import Align, SeqIO
 from Bio.Seq import Seq
 import pandas as pd
 import sys
+import re
 from itertools import islice
 
 ref_seq_corr = os.environ["ref_seq_corr"]
@@ -812,6 +813,99 @@ def run_autocorrect(sampleid, wd):
     print(f"Elapsed time: {end_time - start_time:.4f} seconds")
 
 
+# ----------------------------
+# Use corrected sequences downstream
+# ----------------------------
+STATUS_FLAGS = [("check", "edit_proposed_not_applied"), ("indel", "unresolved_indel"), ("STOP", "stop_codon"),
+                ("INDEL", "frame_length")]
+
+
+def _read_fasta_dict(path):
+    seqs, name = {}, None
+    with open(path) as fh:
+        for line in fh:
+            line = line.rstrip("\n")
+            if line.startswith(">"):
+                name = line[1:]
+                seqs[name] = []
+            elif name is not None:
+                seqs[name].append(line.strip())
+    return {k: "".join(v) for k, v in seqs.items()}
+
+
+def _split_flags(header):
+    m = re.match(r"^(.*?;size=\d+)(.*)$", header)
+    if not m:
+        raise ValueError(f"unexpected header (no ';size=N'): {header}")
+    return m.group(1), [f for f in m.group(2).split("|") if f]
+
+
+def apply_to_master(sampleid, wd):
+    master = os.path.join(wd, f"{sampleid}_run_wide_OTU_info.txt")
+    if not os.path.exists(master):
+        print(f"{master} not found: corrected sequences not applied to a master table.")
+        return
+    with open(master) as fh:
+        lines = fh.read().split("\n")
+    hdr = lines[0].split("\t")
+    i_name, i_seq = hdr.index("Run_Wide_OTU_Name"), hdr.index("Run_Wide_OTU_Consensus_Sequence")
+    rows = [l.split("\t") for l in lines[1:] if l != ""]
+    before, names = {}, []
+    for r in rows:
+        n = r[i_name]
+        if n not in before:
+            before[n] = r[i_seq]
+            names.append(n)
+        elif before[n] != r[i_seq]:
+            raise ValueError(f"run-wide OTU {n} has more than one consensus sequence in {master}")
+
+    corrected = _read_fasta_dict(os.path.join(wd, f"{sampleid}_corrected_otus.fas"))
+    problem, prob_hdr = {}, {}
+    for h in _read_fasta_dict(os.path.join(wd, f"{sampleid}_problem_seqs.fasta")):
+        n, fl = _split_flags(h)
+        problem[n] = "no_reference_match" if ("no_match" in fl or "no_ref_hit" in fl) else "length_out_of_range"
+        prob_hdr[n] = h
+    edited_hdr = {}
+    for h in _read_fasta_dict(os.path.join(wd, f"{sampleid}_edited_seqs.fasta")):
+        n, fl = _split_flags(h)
+        edited_hdr[n] = (h, fl)
+
+    status, use_seq, step8_hdr = {}, {}, {}
+    for n in names:
+        if n not in corrected:
+            status[n], use_seq[n], step8_hdr[n] = "not_processed", before[n], ""
+        elif n in problem:
+            status[n], use_seq[n], step8_hdr[n] = f"not_corrected:{problem[n]}", before[n], prob_hdr[n]
+        else:
+            h, fl = edited_hdr.get(n, ("", []))
+            st = ["corrected" if corrected[n] != before[n] else "unchanged"]
+            st += [word for flag, word in STATUS_FLAGS if flag in fl]
+            status[n], use_seq[n], step8_hdr[n] = ";".join(st), corrected[n], h
+        if use_seq[n] == "":
+            raise ValueError(f"empty sequence for run-wide OTU {n}")
+
+    out = [lines[0]]
+    for r in rows:
+        r[i_seq] = use_seq[r[i_name]]
+        out.append("\t".join(r))
+    with open(master + ".tmp", "w") as fh:
+        fh.write("\n".join(out) + "\n")
+    os.replace(master + ".tmp", master)
+
+    with open(os.path.join(wd, "seq_correction_status.tsv"), "w") as fh:
+        fh.write("Run_Wide_OTU_Name\tSeq_Correction_Status\tsequence_used\tstep8_header\n")
+        for n in names:
+            fh.write(f"{n}\t{status[n]}\t{'corrected' if use_seq[n] != before[n] else 'original'}\t{step8_hdr[n]}\n")
+    counts = {}
+    for n in names:
+        k = status[n].split(";")[0]
+        counts[k] = counts.get(k, 0) + 1
+    n_sub = sum(use_seq[n] != before[n] for n in names)
+    print(f"Corrected sequences used downstream for {n_sub} of {len(names)} run-wide OTUs ("
+          + ", ".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1]))
+          + "); status per OTU in seq_correction_status.tsv")
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         print("Running sequence correction <sampleid> <working_directory>")
@@ -821,3 +915,4 @@ if __name__ == "__main__":
     wd = sys.argv[2]
 
     run_autocorrect(sampleid, wd)
+    apply_to_master(sampleid, wd)

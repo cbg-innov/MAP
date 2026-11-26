@@ -33,7 +33,7 @@ MAP is a fully containerized metabarcoding pipeline that supports both **Illumin
 1. **Demultiplex & trim** — assign reads to samples; remove primers/UMIs (`cutadapt`, `seqkit`). Illumina reads are merged (`vsearch`).
 2. **Per‑sample clustering** — denoise/cluster each sample into OTUs (`vsearch`); filter by *Min reads per OTU*.
 3. **Run‑wide clustering** — cluster per‑sample OTUs across the run into run‑wide OTUs.
-4. **Sequence correction** (COI) — reference‑frame indel/homopolymer correction to clean coding sequences.
+4. **Sequence correction** (COI ≥ 500 bp) — reference‑frame indel/homopolymer correction to clean coding sequences. Since 1.2.1 the corrected sequences are used for every later step (taxonomy, contaminant removal, final tables, BIN matching).
 5. **Chimera screening** — `vsearch --uchime_denovo`.
 6. **Taxonomy** — SINTAX assignment against the bundled reference library.
 7. **Contaminant removal** — negative‑control‑aware filtering + replicate‑support checks.
@@ -73,6 +73,22 @@ https://www.docker.com/products/docker-desktop/
 **Pull the image:** This installs MAP.
 ```bash
 docker pull ghcr.io/cbg-innov/map:latest
+```
+
+### Updating MAP
+
+MAP prints its version at the start of every run, writes it to `output/pipeline.log`, and tells you when a newer
+release exists (`docker compose run --rm map bash /MAP/SCRIPTS/MAP.sh --version` prints it alone). To update, run once,
+from any folder with a `compose.yaml`:
+```bash
+docker compose pull
+```
+Every `compose.yaml` on your machine uses the same image, so one pull updates all of them.
+
+**To stay on one version** (e.g. to repeat an analysis exactly), set `MAP_VERSION` in a file named `.env` next to
+`compose.yaml`; the next run fetches that version if needed. Remove the line to go back to the latest release.
+```
+MAP_VERSION=1.2.1
 ```
 ### Demo data
 
@@ -259,6 +275,8 @@ Override paths and advanced parameters at run time (defaults shown):
 | `--minqual` | `10` | Min quality score permitted with Chopper (ONT/long‑read). We recommend 10 for long‑read sequences with lower overall predicted quality for better retention; a score closer to 20 is likely more useful for higher‑quality sequences (e.g., HiFi PacBio). |
 | `--min_read_and_primer_length` | `100` | Min length of sequence+primers kept by Chopper. Kept loose to account for variable markers with variable polymorphic lengths. |
 | `--max_read_and_primer_length` | `1000` | Max length of sequence+primers kept by Chopper. Kept loose to account for variable markers with variable polymorphic lengths. |
+| `--version` | | Print the MAP version and exit. |
+| `--no_update_check` | [off] | Do not check online for a newer MAP release (MAP only prints a note; the check is skipped quietly when offline). |
 | `--no_Ill_chimera_check` | [off] | (Paired‑end/Illumina only) Skips the per‑sample `uchime_denovo` chimera screen, which otherwise runs by default. Dereplication still runs either way, as `cluster_unoise` requires it. |
 | `--Ill_abskew` | `2` | (Paired‑end/Illumina only) VSEARCH `uchime_denovo` abskew parameter |
 | `--Ill_mindiv` | `0.8` | (Paired‑end/Illumina only) VSEARCH `uchime_denovo` mindiv parameter |
@@ -293,6 +311,8 @@ All results are written to `<working_dir>/output/<marker>_<len>bp/`:
 - **OTU component reads** (zipped) when `--componentreads` is passed.
 
 For COI markers ≥ ~300 bp, results include **BOLD BIN** matches (BIN hit, % identity, BIN taxonomy).
+
+For COI markers ≥ 500 bp (sequence-corrected), **`seq_correction_status.tsv`** in the marker folder gives each run-wide OTU's `Seq_Correction_Status`: `corrected` (the corrected sequence is reported), `unchanged`, `not_corrected:no_reference_match` or `not_corrected:length_out_of_range` (the original sequence is reported), or `not_processed`, optionally followed by the correction flags (`edit_proposed_not_applied`, `unresolved_indel`, `stop_codon`, `frame_length`), separated by `;`.
 
 ---
 
@@ -334,6 +354,19 @@ docker compose -f compose.yaml run --rm map \
 ```
 
 Each dataset folder needs its own copy of `compose.yaml` and the customized fastq/parameters files. Note: compose.yaml file content is identical every time, it just needs to be present so `docker compose` has something to read.
+
+**Or keep one `compose.yaml` for all your datasets:** put each dataset in its own folder under `workdir/data/` and add
+the folder name to the paths. Run from `workdir/` with `-f compose.yaml` as usual, or from anywhere inside `workdir/`
+without `-f` (Docker Compose looks for `compose.yaml` in the parent folders):
+```bash
+cd <PATH>/workdir
+docker compose -f compose.yaml run --rm map \
+  bash /MAP/SCRIPTS/MAP.sh \
+  --fastq /data/dataset2/*.fastq.gz \
+  --params /data/dataset2/my_parameters.xlsx \
+  --wd /data/dataset2/run
+```
+To use a data folder elsewhere on your machine instead of `./data`, set `MAP_DATA=/path/to/folder` in `.env`.
 
 **Verifying you're set up for offline use**, before disconnecting from the internet:
 ```bash
