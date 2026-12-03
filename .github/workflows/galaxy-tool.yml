@@ -63,12 +63,22 @@ jobs:
       - name: Set wrapper version from release tag
         run: bash .github/scripts/galaxy_version_from_tag.sh
 
+      # Galaxy pins mercurial 7.2.2-7.2.4, which PyPI removed (Dec 2026); use 7.2.6, as Galaxy's own fix does.
+      # Does nothing once Galaxy's pin moves on.
+      - name: Get Galaxy
+        run: |
+          git clone --depth 1 --branch master https://github.com/galaxyproject/galaxy.git "$RUNNER_TEMP/galaxy"
+          cd "$RUNNER_TEMP/galaxy"
+          sed -i -E 's/^mercurial==7\.2\.[2-4]$/mercurial==7.2.6/' requirements.txt lib/galaxy/dependencies/pinned-requirements.txt
+          grep -H '^mercurial' requirements.txt lib/galaxy/dependencies/pinned-requirements.txt
+
       - name: Test tool inside its container
         # --docker makes Galaxy's ExplicitDockerContainerResolver run the job in the
         # image declared by <container type="docker"> in macros.xml.
         run: >
           planemo test
           --docker
+          --galaxy_root "$RUNNER_TEMP/galaxy"
           --galaxy_python_version 3.11
           --test_output test_report.html
           --test_output_json test_report.json
