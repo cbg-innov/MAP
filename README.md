@@ -1,6 +1,6 @@
 # MAP — Metabarcoding Analysis Pipeline
 
-MAP is a fully containerized metabarcoding pipeline that supports both **Illumina paired‑end** and **Oxford Nanopore (ONT) / long‑read single‑end** data. All tools (incl. R and Python packages, etc. ) and reference databases are baked into the container or automatically created upon running MAP. MAP is customizable using command line flags and a parameters file designed to accomodate different barcode markers, UMIs, and primers, if desired. 
+MAP is a fully containerized metabarcoding pipeline that supports both **paired‑end** and **long‑read single‑end** data from the Illumina, Oxford Nanopore, and PacBio sequencing platforms. All tools (incl. R and Python packages) and reference databases are included in the container or are downloaded and set up automatically the first time MAP runs. MAP is customizable using command line flags and a parameters file designed to accommodate different barcode markers, UMIs, and primers, if desired. 
 
 ---
 
@@ -8,36 +8,39 @@ MAP is a fully containerized metabarcoding pipeline that supports both **Illumin
 - [What MAP does](#what-map-does)
 - [How MAP works](#how-map-works)
 - [Requirements](#requirements)
-- [Quick start (run the included demo after Docker setup)](#quick-start-run-the-included-demo)
+- [Quick start (run the included demo after Docker setup)](#to-install-map-quick-start-run-the-included-demo-after-docker-setup)
+  - [Updating MAP](#updating-map)
+  - [Demo data](#demo-data)
 - [Run on your own data](#run-on-your-own-data)
+- [Running paired-end reads?](#running-paired-end-reads)
 - [Run with your own reference library](#run-with-your-own-reference-library)
 - [Interactive container](#interactive-container)
 - [Parameters](#parameters)
 - [Outputs](#outputs)
 - [Build the image yourself](#build-the-image-yourself)
 - [Offline use & reusing the reference library](#offline-use--reusing-the-reference-library)
-- [Demo data](#demo-data)
+- [Running MAP on Galaxy](#running-map-on-galaxy)
 - [Troubleshooting](#troubleshooting)
 - [Citation](#citation)
 
 ---
 
 ## What MAP does
-- MAP designates OTUs, taxonomy and BIN classifications for use with BOLD (Barcode of Life Database) from one to several non-demultiplexed fastq.gz files. MAP handles demultiplexing, primer/UMI trimming, denoising/clustering, reference‑frame sequence correction (COI), chimera screening, contaminant removal, taxonomic assignment (SINTAX), and BOLD BIN matching.
+- MAP designates OTUs, taxonomy and BIN classifications for use with BOLD (Barcode of Life Data System) from one to several non-demultiplexed fastq.gz files. MAP handles demultiplexing, primer/UMI trimming, denoising/clustering, reference‑frame sequence correction (COI), chimera screening, contaminant removal, taxonomic assignment (SINTAX), and BOLD BIN matching.
 
-- MAP was specifically developed for use with COI barcodes and for BIN assignment for direct output to BOLD (Barcode of Life Database).
+- MAP was specifically developed for use with COI barcodes and for BIN assignment for direct output to BOLD.
 ---
 
 ## How MAP works
 
 1. **Demultiplex & trim** — assign reads to samples; remove primers/UMIs (`cutadapt`, `seqkit`). Illumina reads are merged (`vsearch`).
-2. **Per‑sample clustering** — denoise/cluster each sample into OTUs (`vsearch`); filter by *Min reads per OTU*.
+2. **Per‑sample clustering** — denoise/cluster each sample into OTUs (`vsearch`); filter by *Min Reads per OTU*.
 3. **Run‑wide clustering** — cluster per‑sample OTUs across the run into run‑wide OTUs.
-4. **Sequence correction** (COI ≥ 500 bp) — reference‑frame indel/homopolymer correction to clean coding sequences. Since 1.2.1 the corrected sequences are used for every later step (taxonomy, contaminant removal, final tables, BIN matching).
-5. **Chimera screening** — `vsearch --uchime_denovo`.
-6. **Taxonomy** — SINTAX assignment against the bundled reference library.
+4. **Chimera screening** — `vsearch --uchime_denovo`: on the run-wide OTUs for long reads (amplicons ≥ 200 bp). For paired-end reads it is done per sample, before the per-sample clustering in step 2.
+5. **Sequence correction** (marker `COI-5P`, target length ≥ 500 bp) — reference‑frame indel/homopolymer correction to clean coding sequences. Since 1.2.1 the corrected sequences are used for every later step (taxonomy, contaminant removal, final tables, BIN matching).
+6. **Taxonomy** — SINTAX assignment against the reference library.
 7. **Contaminant removal** — negative‑control‑aware filtering + replicate‑support checks.
-8. **BIN matching** (COI) — match OTUs to BOLD BINs.
+8. **BIN matching** (marker `COI-5P`, target length ≥ 300 bp) — match OTUs to BOLD BINs; a hit of 97.7% identity or more is a `BIN_MATCH`.
 9. **Report** — Quarto renders the interactive HTML report; final tables written to Excel/TSV.
 ---
 
@@ -65,10 +68,10 @@ docker run hello-world                      # verify, no sudo
 https://www.docker.com/products/docker-desktop/
 ---
 
-## To Install MAP: Quick start (run the included demo after Docker setup)
+## To install MAP: Quick start (run the included demo after Docker setup)
 - **Runs the demo out of the box. Highly recommended.** With no arguments, MAP runs the bundled `PHAUS_1K` test dataset, so you can confirm the whole pipeline works before touching your own data.
 
-**Note:** The instructions are meant to be run from the '<PATH>/workdir' directory, but can be run from any directory with the fastq.gz, parameters.xlsx, and compose.yaml files. These 3 files are required for MAP to run and they should be set up with the same structure as in the provided `workdir` directory.
+**Note:** The instructions are meant to be run from the `<PATH>/workdir` directory, but can be run from any directory set up with the same structure: `compose.yaml`, with your fastq.gz and parameters.xlsx files in a `data` folder next to it. The demo itself needs only `compose.yaml`; its reads and parameters file are inside the image.
 
 **Pull the image:** This installs MAP.
 ```bash
@@ -92,10 +95,10 @@ MAP_VERSION=1.2.1
 ```
 ### Demo data
 
-Bundled inside the image (under `/MAP/Metabarcoding/`) and easily viewable from 'workdir' directory in Github repo:
-- `PHAUS_1K_RawReads.fastq.gz` — small COI test read set.
-- `parameters.xlsx` — matching parameters spreadsheet (use as your template).
-- `compose.yaml` - compose file to aid command line 
+Bundled inside the image (under `/MAP/Metabarcoding/`) and easily viewable in the `workdir` directory of the GitHub repo:
+- `data/PHAUS_1K_RawReads.fastq.gz` — small COI test read set.
+- `data/parameters.xlsx` — matching parameters spreadsheet (use as your template).
+- `compose.yaml` — Compose file that sets up the container (image, reference library volume, and the `data` folder mount).
 
 #### All working directory files can be downloaded using git:
 
@@ -110,15 +113,15 @@ These provide a template for running MAP on your own data. The compose.yaml file
 Running MAP with no `--fastq`/`--params` runs this demo end‑to‑end.
 
 **Run the bundled demo and write results to the directory** — this single command runs the entire pipeline on the included `PHAUS_1K` test data.
-**Note:** The '/data/' directory name is used internally within the Docker container, but 'workdir' is how it will apppear on your device
+**Note:** `/data` is the directory name used inside the Docker container; on your device it is `workdir/data`.
 
 ```bash
-cd <PATH>/workdir #or rename
+cd <PATH>/workdir # or your own copy of this folder
 docker compose -f compose.yaml run --rm map \
   bash /MAP/SCRIPTS/MAP.sh \
   --wd /data/run
 ```
-#### Here, the fastq.gz and parameters files are internal and do not need to be named directly. 
+Here, the fastq.gz and parameters files are inside the image and do not need to be named.
 
 When it finishes, your results are in `./data/run/output/` (Excel + TSV tables, an interactive HTML report, and demultiplexing summaries). See [Outputs](#outputs).
 
@@ -135,14 +138,20 @@ cp <DATA_FASTQ.GZ> <PATH>/workdir/data/
 cp <PARAMETERS.XLSX> <PATH>/workdir/data/
 docker compose -f compose.yaml run --rm map \
   bash /MAP/SCRIPTS/MAP.sh \
-  --fastq /data/*.fastq.gz \
-  --params /data/my_parameters.xlsx \
+  --fastq /data/<DATA_FASTQ.GZ> \
+  --params /data/<PARAMETERS.XLSX> \
   --wd /data/run
 ```
 
+**Note:** `workdir/data/` already contains the demo reads (`PHAUS_1K_RawReads.fastq.gz`). Name your own file(s) in `--fastq`, or use a wildcard that matches only them: for long-read data every matching file is combined into one run, so `--fastq /data/*.fastq.gz` would add the demo reads to yours.
+
+- **ONT / long-read:** Do not include the `--pe_reads` flag on the command line. MAP's default is single-end reads.
+- **Illumina paired-end:** Include the `--pe_reads` flag (see [Running paired-end reads?](#running-paired-end-reads) below).
+- Start from the bundled spreadsheet as a template (in the `workdir/data/` directory of the GitHub repo; see [Demo data](#demo-data)).
+
 ## Running paired-end reads?
 
-Use the same command as for "Run on your own data" (above). The --pe_reads flag must be present while running the command. For the --fastq input, use a name with a wildcard [ * ] that can apply to both files. Make sure only 2 files match the `--fastq` input; otherwise only the first 2 files will be used.
+Use the same command as for "Run on your own data" (above), with the `--pe_reads` flag added. For the `--fastq` input, use a name with a wildcard (`*`) that matches both files. Make sure only two files match the `--fastq` input (one R1 and one R2); otherwise only the first R1 file and the first R2 file are used.
 
 ```bash
 # host folder containing: Illumina_R1_001.fastq.gz,  Illumina_R2_001.fastq.gz, parameters.xlsx, and compose.yaml
@@ -152,16 +161,18 @@ cp <PARAMETERS.XLSX> <PATH>/workdir/data/
 docker compose -f compose.yaml run --rm map \
   bash /MAP/SCRIPTS/MAP.sh \
   --fastq /data/Illumina_R*_001.fastq.gz \
-  --params /data/my_parameters_illumina.xlsx \
+  --params /data/<PARAMETERS.XLSX> \
   --wd /data/run \
   --pe_reads
 ```
 
 ## Run with your own reference library
 
-The latest **BOLDdistilled** COI SINTAX reference set is downloaded and unpacked into `/MAP/REFS` **at first run time** and needs an internet connection, and may prolong the MAP demo runtime slightly. The COI correction reference set is provided **at first build time** — no manual download needed. `REFS` is mounted as a named volume (`reflib`) so it persists across runs and can be shared between containers (see [Offline use & reusing the reference library](#offline-use--reusing-the-reference-library) for details on how that persistence works). If you wish to change the reference library, make sure that the parameters.xlsx sheet reflects the new name and copy your vsearch reference file into your working directory. 
+The SINTAX reference library is named in the `Reference Library` column of the parameters file. If that name starts with `BOLDistilled` and no matching file is in the reference directory, the latest **BOLDistilled** COI SINTAX reference set is downloaded and unpacked into it (`/MAP/REFS` by default) **at first run time**. This needs an internet connection and may prolong the MAP demo runtime slightly. The COI correction reference set is included in the image — no manual download needed. `REFS` is mounted as a named volume (`reflib`) so it persists across runs and can be shared between containers (see [Offline use & reusing the reference library](#offline-use--reusing-the-reference-library) for details on how that persistence works).
 
-`--refs` points at a folder containing your custom reference library (e.g. `refs`), and must be independent of the `run` directory. We recommend `<PATH>/workdir/data/refs`. The files should be sintax-formatted .fasta files (e.g., 'ITS_eukaryotes_ref_sintax.fasta'):
+To use a different reference library, put your SINTAX-formatted `.fasta` file in a folder, point `--refs` at that folder, and give the start of the file name (without `.fasta`) as the `Reference Library` in the parameters file. MAP stops if no file, or more than one file, in that folder starts with that name.
+
+`--refs` points at the folder containing your custom reference library (e.g. `refs`), which must be separate from the `run` directory. We recommend `<PATH>/workdir/data/refs`. The files should be SINTAX-formatted .fasta files (e.g., 'ITS_eukaryotes_ref_sintax.fasta'):
 
 ```bash
 # host folder containing: reads.fastq.gz,  parameters.xlsx, and compose.yaml
@@ -170,15 +181,13 @@ cp <REF_FILES_FASTA> <PATH>/workdir/data/refs/
 cd <PATH>/workdir
 docker compose -f compose.yaml run --rm map \
   bash /MAP/SCRIPTS/MAP.sh \
+  --fastq /data/<DATA_FASTQ.GZ> \
+  --params /data/<PARAMETERS.XLSX> \
   --refs /data/refs \
-  --wd /data
+  --wd /data/run
 ```
 
 Results appear in `./data/run/output/`.
-
-- **Illumina paired‑end:** Include `--pe_reads` flag when running MAP on the command line. Use the common prefix and/or suffix for both files, with '*' where names diverge.
-- **ONT / long‑read:** Do not include `--pe_reads` flag on the command line. MAP's default is individual reads.
-- Start from the bundled spreadsheet as a template (in 'workdir' directory in Github repo) (see [Demo data](#demo-data)).
 
 ---
 
@@ -199,52 +208,50 @@ docker compose cp map:/MAP/Metabarcoding/output ~/Desktop/MAP_results
 docker compose down             # stop & remove the container (volume persists)
 ```
 
-To make your own data visible inside the interactive container, add a bind mount under the `map` service in `compose.yaml`, e.g.:
-```yaml
-    volumes:
-      - reflib:/MAP/REFS
-      - ~/Desktop/my_run:/data        # <-- your data here
+`compose.yaml` already mounts the `data` folder next to it at `/data`, so anything you put in `workdir/data/` is visible inside the interactive container (e.g., `--fastq /data/<DATA_FASTQ.GZ> --params /data/<PARAMETERS.XLSX> --wd /data/run`). To use a data folder elsewhere on your machine instead, set `MAP_DATA` in a file named `.env` next to `compose.yaml`, e.g.:
 ```
-
+MAP_DATA=/path/to/my_run
+```
 ---
 
 ## Parameters
-**Note:** UMI map and primers are provided by the user in an Excel (.xlsx) file, using the template provided. 
+**Note:** The UMI map and primers are provided by the user in an Excel (.xlsx) file, using the template provided. 
 The 'UMIs and Primers', 'Bulk Sample Metadata', and 'Dictionary Update' tabs must be filled out.
 
 ### The parameters spreadsheet
-Important parameters are set in the `.xlsx` parameters file. Start from the bundled `parameters.xlsx` in the workdir directory on Github to understand formatting. Key fields:
+Important parameters are set in the `.xlsx` parameters file. Start from the bundled `parameters.xlsx` in the 'workdir/data' directory on GitHub to understand formatting. Key fields:
 
 | Tab | Field | Meaning |
 |---|---|---|
 | *UMIs and Primers* | *Many* | *Primer and UMI information* |
 | | **Run Name** | Name used for outputs |
-| | **Plate** | Indicate plate name or number (e.g, Plate06)
-| | **Well** | Indicate well number (e.g., B09)
-| | **Sample** | Indicate sample name corresponding to well (e.g., GMP-58226_Rep1). Any replicate should be denoted with '_Rep#', but the first does not require this suffix.
+| | **Plate** | Indicate plate name or number (e.g., Plate06) |
+| | **Well** | Indicate well number (e.g., B09) |
+| | **Sample** | Indicate sample name corresponding to well (e.g., GMP-58226_Rep1). Any replicate should be denoted with '_Rep#', but the first does not require this suffix. |
 | | **Forward / Reverse UMI** | UMI sequences corresponding to sample (e.g., ACAGATTTTTA) |
 | | **Forward / Reverse Primer Name** | Use the names that match the sequences as defined in the Dictionary Update tab (see below) (e.g., PHAUS_F2, PHAUS_R3) |
-| | **Negative Control** | indicate whether it is a *Negative* control (e.g., yes). Otherwise, leave blank. |
+| | **Negative Control** | Indicate whether it is a *Negative* control (e.g., yes). Otherwise, leave blank. |
 | | |
 | *Bulk Sample Metadata* | *Sample collection information* | *Per‑sample metadata for the report* |
-| | **Sample** | Should match Sample in 'UMIs and Primers' tab, minus any replicate denotion (e.g., should be GMP-58226, not GMP-58226_Rep2)|
+| | **Sample** | Should match Sample in 'UMIs and Primers' tab, without the replicate suffix (e.g., should be GMP-58226, not GMP-58226_Rep2)|
 | | **Collection Site** | Any name (e.g., Australia) |
-| | **Latitude/Longitude** | Please enter separately in respective fields in decimal format (e.g., -134.5544) |
+| | **Latitude/Longitude** | Please enter separately in respective fields in decimal format (e.g., -33.5992 and 151.1643) |
 | | **Collection Start Date/Collection End Date** | Please enter separately in respective fields in this format: DD-Mon-YY (e.g., 20-Dec-24) |
 | | |
-| *Dictionary Update* | *Many* | *Parameter informaton to be used with each primer combination* |
+| *Dictionary Update* | *Many* | *Parameter information to be used with each primer combination* |
 | | **Forward / Reverse Primer Name** | This is where you indicate the name you will use for the corresponding Forward / Reverse Primer Sequences that are used in the 'UMIs and Primers' tab (e.g., PHAUS_F2, PHAUS_R3) |
 | | **Forward / Reverse Primer Sequence** | This is where you indicate the sequence that corresponds with the primer name you provided  (e.g., AYATRGCHTTYCCHCG) |
-| | **Marker** | Locus name (e.g. `COI-5P`) |
-| | **Reference Library** | SINTAX‑formatted reference DB name (e.g., BOLDistilled_COI_Apr2026 or BOLDistilled_COI_ for BOLDistilled_COI_Apr2026_sintax.fasta). Note: BOLDistilled_COI_ can be used to allow for updated/different libraries to be used without errors. |
-| | **Min / Max Amplicon Length** | Length filter  WITHOUT UMIs or primers or single reads (e.g., ONT). |
-| | **Target amplicon length** | Expected amplicon length (no primers/UMIs) |
-| | **Reverse Complement** *(optional)* | `Yes` for a primer pair whose reads come off the sequencer from the reverse-primer end — i.e. plates built with the primer/UMI layout reversed, so this row's "forward" primer is really the reverse primer (e.g. F2 = `GRTGNCCRAARAAYCA`, R2 = `AYATRGCHTTYCCHCG`). Those reads are demultiplexed exactly as sequenced, then reverse-complemented after trimming so every sample is clustered, classified and BIN-matched on the plus strand. Leave blank, or omit the column entirely, for normal pairs. Not supported with symmetrical UMIs. |
-| | **Min reads per OTU** | OTUs below this read count are discarded (e.g., 2) |
-| | **Replicates per sample** | Number of replicates per sample (e.g., 8) |
-| | **Intra-OTU Clustering Threshold** | Threshold for clustering OTUs within samples (i.e., across replicates of the same sample) (e.g., 2.5). Somewhat akin to denoising ASVs. |
-| | **Inter-OTU Clustering Threshold** | Threshold for final OTU clustering across samples (e.g., 2.3). |
-| | **Reverse Complement** | Default is 'No' or [blank] and it is unlikely that you will need to change this. Set 'Yes' only for a primer row with reads that come off the sequencer starting from the reverse-primer end (e.g., plates built with the layout reversed so UMIs can be reused). That row's primer sequences must also be entered swapped (the reverse primer in the Forward Primer Sequence column). |
+| | **Marker** | Locus name (e.g. `COI-5P`). Sequence correction and BIN matching run only for a marker named exactly `COI-5P`. |
+| | **Reference Library** | SINTAX‑formatted reference DB name (e.g., BOLDistilled_COI_Apr2026 or BOLDistilled_COI_ for BOLDistilled_COI_Apr2026_sintax.fasta). Note: MAP uses the file in the reference directory whose name starts with this text, so BOLDistilled_COI_ keeps working when the library is updated. Only one `.fasta` file may match; otherwise MAP stops with an error. |
+| | **Min / Max Amplicon Length** | Length limits applied to each read after UMIs and primers are removed (merged reads for paired-end data; single reads for long-read data, e.g., ONT). |
+| | **Target Amplicon Length** | Expected amplicon length (no primers/UMIs) |
+| | **Min Reads per OTU** | OTUs below this read count are discarded (e.g., 2) |
+| | **Replicates per Sample** | Number of replicates per sample (e.g., 8) |
+| | **Intra-OTU Clustering Threshold** | Percent distance for clustering reads into OTUs within each well, i.e. each replicate on its own (e.g., 5, or 95% identity). Somewhat akin to denoising ASVs. Used for long-read data only; paired-end reads are denoised with VSEARCH `cluster_unoise` instead. |
+| | **Inter-OTU Clustering Threshold** | Percent distance for final OTU clustering across samples (e.g., 2.3, or 97.7% identity). |
+| | **Reverse Complement** *(optional)* | Default is blank or `No`, and it is unlikely that you will need to change this. `Yes` for a primer pair whose reads come off the sequencer from the reverse-primer end — i.e. plates built with the primer/UMI layout reversed, so this row's "forward" primer is really the reverse primer (e.g. F2 = `GRTGNCCRAARAAYCA`, R2 = `AYATRGCHTTYCCHCG`). Those reads are demultiplexed exactly as sequenced, then reverse-complemented after trimming so every sample is clustered, classified and BIN-matched on the plus strand. Leave blank, or omit the column entirely, for normal pairs. Not supported with symmetrical UMIs. |
+
+**Note:** `Min Reads per OTU`, `Replicates per Sample` and the two clustering thresholds apply to the whole run: MAP reads them from the first row of the *Dictionary Update* tab only.
 
 
 ### Command‑line flags
@@ -267,14 +274,14 @@ Override paths and advanced parameters at run time (defaults shown):
 | `--ref_seq_corr` | `/MAP/REFS/reference_seqs_327K.fasta` | File used for sequence correction |
 | `--umi_overlap_min` | `0.75` | Multiplier applied to UMI lengths during demultiplexing. We recommend 0.75 for UMIs ≥12 nucleotides, and 1.0 for UMIs <12 nucleotides. |
 | `--primer_overlap_min` | `0.75` | Multiplier applied to primer lengths. We recommend 0.75. |
-| `--error_umi1` | `0.125` | Max error rate (Cutadapt) for the forward UMI; could be lower for shorter UMI sequences (e.g., <10bp) |
-| `--error_umi2` | `0.125` | Max error rate (Cutadapt) for the reverse UMI; could be lower for shorter UMI sequences (e.g., <10bp) |
+| `--error_umi1` | `0.125` | Max error rate (Cutadapt) for the forward UMI; could be lower for shorter UMI sequences (e.g., < 10 bp) |
+| `--error_umi2` | `0.125` | Max error rate (Cutadapt) for the reverse UMI; could be lower for shorter UMI sequences (e.g., < 10 bp) |
 | `--error_primer1` | `0.2` | Max error rate (Cutadapt) for the forward primer |
 | `--error_primer2` | `0.2` | Max error rate (Cutadapt) for the reverse primer |
 | `--maxee` | `1` | (Illumina paired‑end only) Max expected error value permitted |
 | `--minqual` | `10` | Min quality score permitted with Chopper (ONT/long‑read). We recommend 10 for long‑read sequences with lower overall predicted quality for better retention; a score closer to 20 is likely more useful for higher‑quality sequences (e.g., HiFi PacBio). |
-| `--min_read_and_primer_length` | `100` | Min length of sequence+primers kept by Chopper. Kept loose to account for variable markers with variable polymorphic lengths. |
-| `--max_read_and_primer_length` | `1000` | Max length of sequence+primers kept by Chopper. Kept loose to account for variable markers with variable polymorphic lengths. |
+| `--min_read_and_primer_length` | `100` | Min length of sequence+primers kept by Chopper. Kept loose to allow for markers of variable length. |
+| `--max_read_and_primer_length` | `1000` | Max length of sequence+primers kept by Chopper. Kept loose to allow for markers of variable length. |
 | `--version` | | Print the MAP version and exit. |
 | `--no_update_check` | [off] | Do not check online for a newer MAP release (MAP only prints a note; the check is skipped quietly when offline). |
 | `--no_Ill_chimera_check` | [off] | (Paired‑end/Illumina only) Skips the per‑sample `uchime_denovo` chimera screen, which otherwise runs by default. Dereplication still runs either way, as `cluster_unoise` requires it. |
@@ -284,35 +291,40 @@ Override paths and advanced parameters at run time (defaults shown):
 | `--LR_mindiv` | `0.0005` | (Long‑read/ONT only) VSEARCH `uchime_denovo` mindiv parameter |
 | `--minsize_unoise` | `2` | Min cluster size (within samples) for paired‑end reads using VSEARCH `cluster_unoise` |
 | `--min_rep_prop` | `0.65` | Min proportion of replicate samples an OTU must be present in to be retained |
-| `--high_dens_prop` | `0.65` | Min proportion of replicates (where the OTU is present) whose sequence count falls within the high kernel‑density area, for the OTU to be retained. For Illumina, we recommend 0.15 |
+| `--high_dens_prop` | `0.65` | Min proportion of replicates (where the OTU is present) whose sequence count falls within the high kernel‑density area, for the OTU to be retained. For Illumina, we recommend 0.15. |
 | `--alpha_default` | `0.001` | Default contamination rate; only used if `alpha_quantile` is not defined. |
-| `--alpha_quantile` | `0.9` | Quantile of the calculated alpha (contaminated‑reads floor estimate) to use. For Illumina, we recommend 0.8 |
+| `--alpha_quantile` | `0.9` | Quantile of the calculated alpha (contaminated‑reads floor estimate) to use. The default also suits Illumina data. |
 | `--k_multiplier` | `1` | Contaminant‑floor multiplier (`<1` permissive, `>1` strict). Note: we do not recommend changing this unless widespread contamination occurred. Values over 1 are likely to remove a lot of good data. |
-| `--BIN_percent_ID` | `0.85` | We recommend 0.85 for short‑read data. Threshold to keep matches to BINs in the final database, regardless of 'formal' BIN assignment. Matches below this threshold are labeled "NO MATCH" in the final data. |
+| `--BIN_percent_ID` | `0.85` | Minimum identity (0–1) for a BIN hit to be reported in the final data, regardless of 'formal' BIN assignment. We recommend 0.85 for short-read data. Hits at or above this value but under 97.7% identity are labeled `NO_MATCH`; hits of 97.7% or more are labeled `BIN_MATCH` (this cut-off is fixed). For OTUs with no hit at or above this value, no BIN hit is reported. |
 | `--BIN_maxaccepts` | `32` | Parameter fed to VSEARCH's `usearch_global` command. |
 | `--BIN_maxrejects` | `256` | Parameter fed to VSEARCH's `usearch_global` command. |
 | `--BIN_maxhits` | `3` | Parameter fed to VSEARCH's `usearch_global` command. |
 | `--sintax_randseed` | `0` [off] | Positive whole number that seeds SINTAX's bootstrap, so taxonomy confidences are identical between runs with the same seed. When set, SINTAX runs on 1 thread in order to provide reproducible results, so this step takes longer. `0` keeps SINTAX unseeded and multithreaded. |
 | `--overwrite` | [off] | Include flag if you want to replace the contents of the `output/` directory | 
 
-> **Tip (ONT):** raising **Min reads per OTU** is an effective lever for trimming low‑read long‑read error variants and tightening per‑sample richness.
+> **Tip (ONT):** raising **Min Reads per OTU** is an effective lever for trimming low‑read long‑read error variants and tightening per‑sample richness.
 
 ---
 
 ## Outputs
 
-All results are written to `<working_dir>/output/<marker>_<len>bp/`:
+All results are written to `<working_dir>/output/`. Each marker has its own folder, `<marker>_<len>bp/` (e.g., `COI-5P_658bp/`), containing:
 
-- **`Metabarcoding Results - <run>.xlsx`** — main results workbook (*By Sample*, *By Replicate*, *Sample Metadata* sheets).
+- **`1-Results and Report/Metabarcoding Results - <run>_<marker>_<len>.xlsx`** — main results workbook (*By Sample*, *By Replicate*, *Sample Metadata* sheets).
+- **`1-Results and Report/MAP Report - <run>_<marker>_<len>.html`** — interactive report (richness, maps, treemaps, BIN matches).
 - **`2-TSV Versions of Results/`** — the same tables as plain TSV (`…_BySample.tsv`, `…_ByReplicate.tsv`).
-- **`1-Results and Report/MAP Report - <run>.html`** — interactive report (richness, maps, treemaps, BIN matches).
-- **`Demultiplexing_Results_<run>.pdf`** — per‑sample/plate read‑count summaries.
-- **`<run>_<marker>_<len>bp_NegativeControlOTUs.tsv`** — OTUs detected in negative controls.
+- **`3-Negative Control OTUs/<run>_<marker>_<len>bp_NegativeControlOTUs.tsv`** — OTUs detected in negative controls.
 - **OTU component reads** (zipped) when `--componentreads` is passed.
 
-For COI markers ≥ ~300 bp, results include **BOLD BIN** matches (BIN hit, % identity, BIN taxonomy).
+Directly in `output/`:
 
-For COI markers ≥ 500 bp (sequence-corrected), **`seq_correction_status.tsv`** in the marker folder gives each run-wide OTU's `Seq_Correction_Status`: `corrected` (the corrected sequence is reported), `unchanged`, `not_corrected:no_reference_match` or `not_corrected:length_out_of_range` (the original sequence is reported), or `not_processed`, optionally followed by the correction flags (`edit_proposed_not_applied`, `unresolved_indel`, `stop_codon`, `frame_length`), separated by `;`.
+- **`Demultiplexing_Results_<run>.pdf`** — per-sample/plate read-count summaries.
+- **`pipeline.log`** — the run log, including the MAP version.
+- `<run>_readcounts.txt`, `mapping_<run>.txt`, `metadata_<run>.txt`, `runinfo.txt` and `Individual_Raw_Fastq_Files.tar.gz`.
+
+For the `COI-5P` marker with a target length of 300 bp or more, results include **BOLD BIN** matches (BIN hit, % identity, BIN taxonomy).
+
+For the `COI-5P` marker with a target length of 500 bp or more (sequence-corrected), **`seq_correction_status.tsv`** in the marker folder gives each run-wide OTU's `Seq_Correction_Status`: `corrected` (the corrected sequence is reported), `unchanged`, `not_corrected:no_reference_match` or `not_corrected:length_out_of_range` (the original sequence is reported), or `not_processed`, optionally followed by the correction flags (`edit_proposed_not_applied`, `unresolved_indel`, `stop_codon`, `frame_length`), separated by `;`.
 
 ---
 
@@ -331,18 +343,19 @@ This installs the full environment via `micromamba`, lays out `SCRIPTS/`, `Metab
 
 Run a locally‑built image by replacing `ghcr.io/cbg-innov/map:latest` with `map:latest` in any command above.
 
-**Multi‑arch (published to ghcr.io):** the published `ghcr.io/cbg-innov/map:latest` image is a single multi‑arch manifest (linux/amd64 + linux/arm64), built by the `.github/workflows/docker-publish.yml` GitHub Actions workflow. amd64 builds natively on the GitHub runner and arm64 is built via QEMU emulation under `docker buildx`, so Docker automatically pulls the right layer whether you're on Apple Silicon or an x86 Linux.
+**Multi‑arch (published to ghcr.io):** the published `ghcr.io/cbg-innov/map:latest` image is a single multi‑arch manifest (linux/amd64 + linux/arm64), built by the `.github/workflows/docker-publish.yml` GitHub Actions workflow. Docker automatically detects your machine's architecture and pulls the matching image (e.g., Apple Silicon or x86 Linux).
 
 ---
 
 ## Offline use & reusing the reference library
 
-**The first run needs internet access** — MAP downloads the BOLDdistilled reference library (~1GB) into `/MAP/REFS` the first time it doesn't find one already there. **Every run after that can be fully offline**, as long as two things are already in place from a prior run:
+**The first run needs internet access** — MAP downloads the BOLDistilled reference library (~1GB) into `/MAP/REFS` the first time it doesn't find one already there. **Every run after that can be fully offline**, as long as two things are already in place from a prior run:
 - The image itself: `docker pull ghcr.io/cbg-innov/map:latest` has already been run once (`workdir/compose.yaml` won't try to re-pull it otherwise).
 - The `reflib` volume already has the reference library downloaded into it.
+
 Note: the reference library will not update unless re-downloaded.
 
-**Using the same reference library across multiple datasets/directories:** `workdir/compose.yaml` pins its Compose project name (`name: map`), so the `reflib` volume (with and the reference library inside it) is automatically reused no matter which directory you run from. Set up each dataset the standard way:
+**Using the same reference library across multiple datasets/directories:** `workdir/compose.yaml` pins its Compose project name (`name: map`), so the `reflib` volume (with the reference library inside it) is automatically reused no matter which directory you run from. Set up each dataset the standard way:
 
 ```bash
 # first, run commands specified in 'Demo data' section.
@@ -353,7 +366,7 @@ docker compose -f compose.yaml run --rm map \
   bash /MAP/SCRIPTS/MAP.sh --fastq /data/<NEW>.fastq.gz --params /data/<DIFFERENT_params>.xlsx --wd /data/run
 ```
 
-Each dataset folder needs its own copy of `compose.yaml` and the customized fastq/parameters files. Note: compose.yaml file content is identical every time, it just needs to be present so `docker compose` has something to read.
+Each dataset folder needs its own copy of `compose.yaml` and the customized fastq/parameters files. Note: compose.yaml file content is identical every time; it just needs to be present so `docker compose` has something to read.
 
 **Or keep one `compose.yaml` for all your datasets:** put each dataset in its own folder under `workdir/data/` and add
 the folder name to the paths. Run from `workdir/` with `-f compose.yaml` as usual, or from anywhere inside `workdir/`
@@ -376,9 +389,24 @@ docker volume ls | grep map_reflib        # confirm the reflib volume exists
 
 ---
 
+## Running MAP on Galaxy
+
+MAP is also available as a [Galaxy](https://galaxyproject.org/) tool, so it can be run from a web browser without Docker or the command line on your own machine. The tool is publicly available on the Galaxy Tool Shed (repository `map`, owner `cbg-innov`). To use it on a server, it must be installed from the Tool Shed on the Galaxy server you work on by the server's administrator. The tool runs the same MAP Docker image as above, at the version shown as the tool's version, so the Galaxy server must be set up to run tools in containers. MAP can also be run locally in your own Galaxy (see below).
+
+**Running your own Galaxy?** First install [planemo](https://planemo.readthedocs.io/), make sure Docker is running, and clone the MAP repository to your device. Then, from the repository folder, run `bash galaxy/local/serve_map_galaxy.sh --threads N`. This starts a local Galaxy with the MAP tool (at `http://127.0.0.1:9090` by default) and gives each MAP job N cores.
+
+1. **Upload your files to a Galaxy history:** the reads (`fastq.gz`), your filled-in parameters spreadsheet (`.xlsx`), and the SINTAX-formatted reference library (`.fasta`) for each `Reference Library` named in the spreadsheet. MAP uses the reference dataset whose name starts with that `Reference Library` value (e.g., `BOLDistilled_COI_` matches `BOLDistilled_COI_Jul2026_SEQUENCES_sintax.fasta`), so name the dataset to match.
+2. **For BIN matching** (marker `COI-5P`, target length ≥ 300 bp), MAP needs a BOLD BIN index (a VSEARCH `.udb` file). Your Galaxy may already provide one under *Shared Data*. Otherwise, add BOLDistilled's once and reuse it: choose *Upload*, then *Paste/Fetch data*, and paste `https://us-sea-1.linodeobjects.com/boldistilled/vsearch.zip` (about 2 GB; Galaxy unzips it to an index of about 6 GB). For other markers, or to skip BINs, choose *No BIN matching*.
+3. **Open the MAP tool** and select the parameters spreadsheet, the read type (single-end/long reads, or paired-end with one R1 and one R2 file), the reference libraries, and the BIN matching option. The SINTAX cutoff and the *Advanced tuning parameters* are the command-line flags of the same names (see [Parameters](#parameters)).
+4. **Run the tool.** The results appear in your history: the demultiplexing report (PDF), the read counts, the demultiplexed reads (`tar.gz`) and, for each marker, the Excel results workbook, the HTML report, the by-sample and by-replicate tables (TSV), and the OTUs found in negative controls. These are the same files as described in [Outputs](#outputs).
+
+The parameters spreadsheet is filled in exactly as for the command line. Saving OTU component reads (`--componentreads`) and the memory settings are not available in the Galaxy tool. The tool's source is in the `galaxy/map/` directory of this repository.
+
+---
+
 ## Troubleshooting
 
-- **No output on the host?** Set working directory `--wd` to the mounted folder, e.g., `--wd /data/run`, which will write results to `./data/run/output/`on your machine. Without `--wd`, MAP writes to `/MAP/Metabarcoding` inside the container. If you ran MAP in a long-running container (`docker compose up -d`), you can copy results out using: `docker compose cp map:/MAP/Metabarcoding/output ./MAP_results`
+- **No output on the host?** Set working directory `--wd` to the mounted folder, e.g., `--wd /data/run`, which will write results to `./data/run/output/` on your machine. Without `--wd`, MAP writes to `/MAP/Metabarcoding` inside the container. If you ran MAP in a long-running container (`docker compose up -d`), you can copy results out using: `docker compose cp map:/MAP/Metabarcoding/output ./MAP_results`
 - **Disk space.** Large/deep runs (especially ONT) can generate many intermediate files; ensure adequate free disk on the Docker host.
 - **`map` environment not active.** Use `bash -lc "…"`, or run inside `micromamba run -n map bash -c "…"`.
 
@@ -386,6 +414,6 @@ docker volume ls | grep map_reflib        # confirm the reflib volume exists
 
 ## Citation 
 
-> Sean WJ Prosser, Nicholas W Bard, Ken A Thompson, Robin M Floyd, Sameer Padhye, Emine Ozsahin, Saeideh Jafarpour, and Paul DN Hebert (2026). The Metabarcoding Analysis Pipeline (MAP): Simple, accurate, and flexible metabarcoding. <i> BioRxiv </I>. https://doi.org/10.64898/2026.07.22.740107
+> Sean WJ Prosser, Nicholas W Bard, Ken A Thompson, Robin M Floyd, Sameer Padhye, Emine Ozsahin, Saeideh Jafarpour, and Paul DN Hebert (2026). The Metabarcoding Analysis Pipeline (MAP): Simple, accurate, and flexible metabarcoding. <i>bioRxiv</i>. https://doi.org/10.64898/2026.07.22.740107
 
 
