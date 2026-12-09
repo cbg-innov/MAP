@@ -493,8 +493,10 @@ def run_autocorrect(sampleid, wd):
 
                     if len(positions) <= 2:
                         N_index_list = []
+                        N_index_hp_list = []
                         deletion_index_list = []
                         Ns_deleted = 0
+                        Ns_deleted_hp = 0
 
                         # If gap is in the reference and the query has N at that aligned position,
                         # delete N first because it is already ambiguous and safest to remove.
@@ -515,6 +517,10 @@ def run_autocorrect(sampleid, wd):
 
                             if Ns_deleted == len(positions):
                                 continue
+                            else:
+                                # An N at the gap was deleted but another gap position remains to correct:
+                                # remove the position already corrected from the current gap run.
+                                positions = [pos for pos in positions if pos not in N_index_list]
 
                         (
                             letter,
@@ -534,10 +540,10 @@ def run_autocorrect(sampleid, wd):
                                     updated_hp = homopolymer
 
                                     for idx, char in enumerate(homopolymer):
-                                        if char == "N" and Ns_deleted < len(positions):
+                                        if char == "N" and Ns_deleted_hp < len(positions):
                                             updated_hp = updated_hp[:idx] + "-" + updated_hp[idx + 1:]
-                                            N_index_list.append(idx + left_start_index)
-                                            Ns_deleted += 1
+                                            N_index_hp_list.append(idx + left_start_index)
+                                            Ns_deleted_hp += 1
 
                                     if placement == "part":
                                         if left_start_index < positions[0]:
@@ -568,12 +574,15 @@ def run_autocorrect(sampleid, wd):
                                         )
 
                                     print(
-                                        f"Deleted ambiguous nucleotides from sequence {seq_name} at position(s) {N_index_list} (homo) {placement}"
+                                        f"Deleted ambiguous nucleotides from sequence {seq_name} at position(s) {N_index_hp_list} (homo) {placement}"
                                     )
                                     autocorrect_bool_list.append(True)
 
-                                if Ns_deleted == len(positions):
+                                if Ns_deleted_hp == len(positions):
                                     continue
+                                else:
+                                    # If any Ns were deleted from the homopolymer, remove those positions from the gap run.
+                                    positions = [pos for pos in positions if pos not in N_index_hp_list]
 
                                 if placement == "part":
                                     for b in positions:
@@ -616,6 +625,9 @@ def run_autocorrect(sampleid, wd):
                                     for d in positions:
                                         deletion_index_list.append(d - len(positions))
 
+                                    # If any Ns were deleted, shift the positions to delete by that number.
+                                    deletion_index_list = [x - Ns_deleted - Ns_deleted_hp for x in deletion_index_list]
+
                                     qry_aln_edited = (
                                         qry_aln_edited[:deletion_index_list[0]]
                                         + ("-" * len(positions))
@@ -629,6 +641,9 @@ def run_autocorrect(sampleid, wd):
                                 elif placement == "adjacent-R":
                                     for d in positions:
                                         deletion_index_list.append(d + len(positions))
+
+                                    # If any Ns were deleted, shift the positions to delete by that number.
+                                    deletion_index_list = [x + Ns_deleted + Ns_deleted_hp for x in deletion_index_list]
 
                                     qry_aln_edited = (
                                         qry_aln_edited[:deletion_index_list[0]]
@@ -736,6 +751,23 @@ def run_autocorrect(sampleid, wd):
 
         if no_issues:
             edited_name = f"{edited_name}|OK"
+
+        # For sequences which were padded with many terminal Ns, remove all except those needed to maintain the reading frame.
+        # Count leading and trailing Ns
+        start = len(qry_aln_edited_nogaps) - len(qry_aln_edited_nogaps.lstrip("Nn"))
+        end = len(qry_aln_edited_nogaps.rstrip("Nn"))
+
+        # Retain leading Ns to preserve the original reading frame
+        keep_start = start % 3
+
+        # Determine sequence boundaries after trimming the beginning
+        new_start = start - keep_start
+
+        # Retain trailing Ns so that the sequence from position 2 (1-based) has a length divisible by 3
+        coding_length = end - new_start - 1
+        keep_end = (-coding_length) % 3
+
+        qry_aln_edited_nogaps = qry_aln_edited_nogaps[new_start:end + keep_end]
 
         # do final length filtering AFTER all correction attempts.
         final_seq_length = len(qry_aln_edited_nogaps)
