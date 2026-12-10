@@ -170,7 +170,7 @@ docker compose -f compose.yaml run --rm map \
 
 The SINTAX reference library is named in the `Reference Library` column of the parameters file. If that name starts with `BOLDistilled` and no matching file is in the reference directory, the latest **BOLDistilled** COI SINTAX reference set is downloaded and unpacked into it (`/MAP/REFS` by default) **at first run time**. This needs an internet connection and may prolong the MAP demo runtime slightly. The COI correction reference set is included in the image — no manual download needed. `REFS` is mounted as a named volume (`reflib`) so it persists across runs and can be shared between containers (see [Offline use & reusing the reference library](#offline-use--reusing-the-reference-library) for details on how that persistence works).
 
-To use a different reference library, put your SINTAX-formatted `.fasta` file in a folder, point `--refs` at that folder, and give the start of the file name (without `_SEQUENCES_sintax` or `.fasta`) as the `Reference Library` in the parameters file. MAP stops if no file, or more than one file, in that folder starts with that name.
+To use a different reference library, put your SINTAX-formatted `.fasta` file in a folder, point `--refs` at that folder, and give the file name, or its start, as the `Reference Library` in the parameters file. MAP stops if no file, or more than one file, in that folder starts with that name.
 
 `--refs` points at the folder containing your custom reference library (e.g. `refs`), which must be separate from the `run` directory. We recommend `<PATH>/workdir/data/refs`. The files should be SINTAX-formatted .fasta files (e.g., 'ITS_eukaryotes_ref_sintax.fasta'):
 
@@ -242,16 +242,16 @@ Important parameters are set in the `.xlsx` parameters file. Start from the bund
 | | **Forward / Reverse Primer Name** | This is where you indicate the name you will use for the corresponding Forward / Reverse Primer Sequences that are used in the 'UMIs and Primers' tab (e.g., PHAUS_F2, PHAUS_R3) |
 | | **Forward / Reverse Primer Sequence** | This is where you indicate the sequence that corresponds with the primer name you provided  (e.g., AYATRGCHTTYCCHCG) |
 | | **Marker** | Locus name (e.g. `COI-5P`). Sequence correction and BIN matching run only for a marker named exactly `COI-5P`. |
-| | **Reference Library** | Start of the SINTAX reference file name (e.g., `BOLDistilled_COI_` for `BOLDistilled_COI_Apr2026_SEQUENCES_sintax.fasta`). Do not include `_SEQUENCES_sintax`: BIN matching fails. Note: MAP uses the file in the reference directory whose name starts with this text, so BOLDistilled_COI_ keeps working when the library is updated. Only one `.fasta` file may match; otherwise MAP stops with an error. |
+| | **Reference Library** | SINTAX reference file name, or its start (e.g., `BOLDistilled_COI_` for `BOLDistilled_COI_Apr2026_SEQUENCES_sintax.fasta`). Note: MAP uses the file in the reference directory whose name starts with this text, so BOLDistilled_COI_ keeps working when the library is updated. Only one `.fasta` file may match; otherwise MAP stops with an error. |
 | | **Min / Max Amplicon Length** | Length limits applied to each read after UMIs and primers are removed (merged reads for paired-end data; single reads for long-read data, e.g., ONT). Set close to the target length (e.g., 387 and 430 for 418). |
 | | **Target Amplicon Length** | Expected amplicon length (no primers/UMIs) |
 | | **Min Reads per OTU** | OTUs below this read count are discarded (e.g., 2) |
 | | **Replicates per Sample** | Number of replicates per sample (e.g., 8) |
-| | **Intra-OTU Clustering Threshold** | Percent distance for clustering reads into OTUs within each well, i.e. each replicate on its own (e.g., 5, or 95% identity; not 0.95). Somewhat akin to denoising ASVs. Used for long-read data only; paired-end reads are denoised with VSEARCH `cluster_unoise` instead. |
-| | **Inter-OTU Clustering Threshold** | Percent distance for final OTU clustering across samples (e.g., 2.3, or 97.7% identity; not 0.977). |
+| | **Intra-OTU Clustering Threshold** | Percent identity for clustering reads into OTUs within each well, i.e. each replicate on its own (e.g., 95). Somewhat akin to denoising ASVs. Used for long-read data only; paired-end reads are denoised with VSEARCH `cluster_unoise` instead. |
+| | **Inter-OTU Clustering Threshold** | Percent identity for final OTU clustering across samples (e.g., 97.7). |
 | | **Reverse Complement** *(optional)* | Default is blank or `No`, and it is unlikely that you will need to change this. `Yes` for a primer pair whose reads come off the sequencer from the reverse-primer end — i.e. plates built with the primer/UMI layout reversed, so this row's "forward" primer is really the reverse primer (e.g. F2 = `GRTGNCCRAARAAYCA`, R2 = `AYATRGCHTTYCCHCG`). Those reads are demultiplexed exactly as sequenced, then reverse-complemented after trimming so every sample is clustered, classified and BIN-matched on the plus strand. Leave blank, or omit the column entirely, for normal pairs. Not supported with symmetrical UMIs. |
 
-**Note:** `Min Reads per OTU`, `Replicates per Sample` and the two clustering thresholds apply to the whole run: MAP reads them from the first row of the *Dictionary Update* tab only.
+**Note:** `Min Reads per OTU`, `Replicates per Sample` and the two clustering thresholds apply to the whole run: MAP reads them from the first row of the *Dictionary Update* tab only. Before version 1.2.2 (dev) the thresholds were percent distance (e.g., 5 and 2.3); MAP asks before converting a value under 50 to 100 minus that value.
 
 
 ### Command‑line flags

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-map_version="1.2.1"
+map_version="1.2.2-dev"
 case " $* " in *" --version "*) echo "MAP $map_version"; exit 0 ;; esac
 umask 000
 clear
@@ -486,7 +486,7 @@ task1() (
     else
         if [ "$componentreads" -eq 0 ]; then
            vsearch --cluster_fast "${sampleid}.nonchimeras.fasta" \
-            --id "$(awk -v d="$otu_dist1" 'BEGIN { printf "%.6f", (100 - d)/100 }')" \
+            --id "$(awk -v p="$otu_id1" 'BEGIN { printf "%.6f", p/100 }')" \
             --consout "${sampleid}_consensus.fasta" \
             --iddef 3 \
             --sizeout \
@@ -494,7 +494,7 @@ task1() (
             || { echo "ERROR: vsearch failed for sample ${sampleid}" >&2; exit 1; }
         else
             vsearch --cluster_fast "${sampleid}.nonchimeras.fasta" \
-            --id "$(awk -v d="$otu_dist1" 'BEGIN { printf "%.6f", (100 - d)/100 }')" \
+            --id "$(awk -v p="$otu_id1" 'BEGIN { printf "%.6f", p/100 }')" \
             --consout "${sampleid}_consensus.fasta" \
             --clusters "${sampleid}|OTU" \
             --iddef 3 \
@@ -797,7 +797,7 @@ if rc_pairs:
 elif os.path.exists(rc_file):
     os.remove(rc_file)   # never let a previous run's flags leak into this one
 
-# runinfo.txt : runid, numreps, minreads, otu_dist1, otu_dist2 
+# runinfo.txt : runid, numreps, minreads, otu_id1, otu_id2 (percent identity)
 with open("runinfo.txt", "w") as f:
     for v in [run_id, fmt(numreps), fmt(minreads), fmt(otu1), fmt(otu2)]:
         f.write(f"{v}\n")
@@ -819,7 +819,7 @@ for _, r in up.iterrows():
         d["Forward Primer Sequence"], d["Reverse Primer Sequence"],
         cell(r.get("Forward UMI", "")), cell(r.get("Reverse UMI", "")),
         d["Marker"], d["Min Amplicon Length"], d["Max Amplicon Length"],
-        d["Target Amplicon Length"], d["Reference Library"],
+        d["Target Amplicon Length"], re.sub(r"\.fasta$", "", str(cell(d["Reference Library"])).strip()),
         cell(r.get("Negative Control", "")),
     ])
 out = pd.DataFrame(rows, columns=MAP_COLS)
@@ -846,8 +846,37 @@ read -r numreps  < <(sed -n '2p' runinfo.txt)
 numreps=${numreps%.*}   # convert to integer
 read -r minreads < <(sed -n '3p' runinfo.txt)
 minreads=${minreads%.*}   # convert to integer
-read -r otu_dist1  < <(sed -n '4p' runinfo.txt)
-read -r otu_dist2  < <(sed -n '5p' runinfo.txt)
+read -r otu_id1  < <(sed -n '4p' runinfo.txt)
+read -r otu_id2  < <(sed -n '5p' runinfo.txt)
+
+#### Clustering thresholds are percent identity (e.g. 95, 97.7). A value under 50 is probably percent distance
+#### (MAP 1.2.1 and earlier), so offer 100 - value before the run starts.
+check_identity() {
+    local col=$1 var=$2 val=${!2} conv reply
+    if [ -z "$val" ]; then
+        [ "$var" = otu_id1 ] && [ "$pe_reads" -eq 1 ] && return 0   # not used for paired-end reads
+        echo "ERROR: '$col' is blank in the parameters file. Enter percent identity (e.g. 97.7)." >&2; exit 1
+    fi
+    awk -v v="$val" 'BEGIN { exit !(v ~ /^[0-9]+(\.[0-9]+)?$/ && v <= 100) }' \
+        || { echo "ERROR: '$col' is '$val'. Enter percent identity, up to 100 (e.g. 97.7)." >&2; exit 1; }
+    awk -v v="$val" 'BEGIN { exit !(v < 50) }' || return 0
+    conv=$(awk -v v="$val" 'BEGIN { printf "%g", 100 - v }')
+    if [ -t 0 ]; then
+        printf "\n'%s' is %s, but MAP now expects percent identity (e.g. 97.7, not 2.3).\nUse %s as %s percent identity? [Y/n]: " "$col" "$val" "$conv" "${col%% Clustering*}"
+        read -r reply
+        case "$reply" in
+            [Nn]*) echo "Aborting. Enter percent identity for '$col' in the parameters file." >&2; exit 1 ;;
+            *) printf -v "$var" '%s' "$conv"; echo "******** Using $conv as ${col%% Clustering*} percent identity." ;;
+        esac
+    else
+        echo "ERROR: '$col' is $val, but MAP now expects percent identity (e.g. $conv instead of $val)." >&2
+        echo "       Fix the parameters file (not asking because this run has no terminal attached)." >&2
+        exit 1
+    fi
+}
+check_identity "Intra-OTU Clustering Threshold" otu_id1
+check_identity "Inter-OTU Clustering Threshold" otu_id2
+awk -v a="$otu_id1" -v b="$otu_id2" 'NR == 4 { $0 = a } NR == 5 { $0 = b } { print }' runinfo.txt > runinfo.tmp && mv runinfo.tmp runinfo.txt
 
 #### Check the reference library named for each marker in the parameters file ('Reference Library')
 #### is in the reference directory (--refs) as <name>*.fasta, and report which file each marker uses.
@@ -871,7 +900,7 @@ find_reflibs() {
             echo "Using reference library for ${markers}: ${matches[0]##*/}"
             #### BIN matching (COI-5P of 300 bp or more) searches <library>*vsearch; with two such files both would go to vsearch
             if [[ "$markers" =~ $bin_marker_re ]]; then
-                bin_idx=( "$reference_lib_dir/$lib"*vsearch )
+                bin_idx=( "$reference_lib_dir/${lib%_SEQUENCES_sintax}"*vsearch )
                 if [ "${#bin_idx[@]}" -gt 1 ]; then
                     echo "ERROR: Reference Library '${lib}' (${markers}) matches more than one BIN index (*vsearch) in ${reference_lib_dir}:" >&2
                     printf '           %s\n' "${bin_idx[@]##*/}" >&2
@@ -1516,7 +1545,7 @@ for marker_dir in */; do
 
     #### Export everything task1 needs
     export -f task1 process_fasta process_otu
-    export cores ampsize minreads componentreads otu_dist1 runid marker pe_reads Ill_chimera_check Ill_abskew Ill_mindiv minsize_unoise
+    export cores ampsize minreads componentreads otu_id1 runid marker pe_reads Ill_chimera_check Ill_abskew Ill_mindiv minsize_unoise
 
     fasta_files=( *.fasta )
     last_fasta="${fasta_files[-1]}"
@@ -1600,7 +1629,7 @@ for marker_dir in */; do
 
     #### Cluster into run-wide OTUs
     vsearch --cluster_size all_otus1_corrected_otus.fasta2 \
-        --id "$(awk -v d="$otu_dist2" 'BEGIN { printf "%.6f", (100 - d)/100 }')" \
+        --id "$(awk -v p="$otu_id2" 'BEGIN { printf "%.6f", p/100 }')" \
         --consout all_otus_consensus.fasta \
         --iddef 3 \
         --threads $cores \
@@ -1725,7 +1754,7 @@ for marker_dir in */; do
 
     if [[ "$marker" == "COI-5P" && "$ampsize" -ge 300 ]]; then
         
-        vsearch_db=$(ls -d $reference_lib_dir/"$reflib"*vsearch)
+        vsearch_db=$(ls -d $reference_lib_dir/"${reflib%_SEQUENCES_sintax}"*vsearch)
         
         if [ ! -f "$vsearch_db" ]; then
           #### building the index needs about as much memory as the index, which is ~4.2 x the library's size
@@ -1743,7 +1772,7 @@ for marker_dir in */; do
           sed '/^>/ s/ /_/g' "$reference_lib_dir/temp_sintax_no_spaces.fasta" > "$reference_lib_dir/temp_sintax_no_spaces.fasta.tmp" \
                 && mv "$reference_lib_dir/temp_sintax_no_spaces.fasta.tmp" "$reference_lib_dir/temp_sintax_no_spaces.fasta" || rm -f "$reference_lib_dir/temp_sintax_no_spaces.fasta.tmp"
           vsearch --makeudb_usearch $reference_lib_dir/temp_sintax_no_spaces.fasta --output $reference_lib_dir/"$vsearch_name".vsearch
-          vsearch_db=$(ls -d $reference_lib_dir/"$reflib"*vsearch)
+          vsearch_db=$(ls -d $reference_lib_dir/"${reflib%_SEQUENCES_sintax}"*vsearch)
           rm $reference_lib_dir/temp_sintax_no_spaces.fasta
           [ -f "$vsearch_db" ] || { marker_incomplete "step 11 (building the BIN index)"; continue; }
         fi
