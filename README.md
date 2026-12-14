@@ -247,11 +247,11 @@ Important parameters are set in the `.xlsx` parameters file. Start from the bund
 | | **Target Amplicon Length** | Expected amplicon length (no primers/UMIs) |
 | | **Min Reads per OTU** | OTUs below this read count are discarded (e.g., 2) |
 | | **Replicates per Sample** | Number of replicates per sample (e.g., 8) |
-| | **Intra-OTU Clustering Threshold** | Percent identity for clustering reads into OTUs within each well, i.e. each replicate on its own (e.g., 95). Somewhat akin to denoising ASVs. Used for long-read data only; paired-end reads are denoised with VSEARCH `cluster_unoise` instead. |
+| | **Intra-OTU Clustering Threshold** | **Long reads only.** Percent identity for clustering reads into OTUs within each well, i.e. each replicate on its own (e.g., 95). Somewhat akin to denoising ASVs. Ignored for paired-end reads, which are denoised within each well with VSEARCH `cluster_unoise` instead. |
 | | **Inter-OTU Clustering Threshold** | Percent identity for final OTU clustering across samples (e.g., 97.7). |
 | | **Reverse Complement** *(optional)* | Default is blank or `No`, and it is unlikely that you will need to change this. `Yes` for a primer pair whose reads come off the sequencer from the reverse-primer end — i.e. plates built with the primer/UMI layout reversed, so this row's "forward" primer is really the reverse primer (e.g. F2 = `GRTGNCCRAARAAYCA`, R2 = `AYATRGCHTTYCCHCG`). Those reads are demultiplexed exactly as sequenced, then reverse-complemented after trimming so every sample is clustered, classified and BIN-matched on the plus strand. Leave blank, or omit the column entirely, for normal pairs. Not supported with symmetrical UMIs. |
 
-**Note:** `Min Reads per OTU`, `Replicates per Sample` and the two clustering thresholds apply to the whole run: MAP reads them from the first row of the *Dictionary Update* tab only. Before version 1.2.2 (dev) the thresholds were percent distance (e.g., 5 and 2.3); MAP asks before converting a value under 50 to 100 minus that value.
+**Note:** `Min Reads per OTU`, `Replicates per Sample` and the two clustering thresholds apply to the whole run: MAP reads them from the first row of the *Dictionary Update* tab only. Before version 1.2.2 (dev) the thresholds were percent distance (e.g., 5 and 2.3); before the run starts, MAP asks before converting a value that looks like another format: a fraction (0.95 or 0.05 → 95) or percent distance (5 → 95).
 
 
 ### Command‑line flags

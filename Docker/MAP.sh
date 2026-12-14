@@ -690,6 +690,12 @@ def fmt(x):
         return f"{round(float(x), 1):.1f}"
     return s
 
+def fmt_pct(x):   # thresholds: no rounding (0.977 must not become 1.0)
+    s = str(x)
+    if re.fullmatch(r"[0-9.]+", s):
+        return f"{float(x):g}"
+    return s
+
 def cell(x):
     return "" if (x is None or (isinstance(x, float) and pd.isna(x))) else x
 
@@ -799,7 +805,7 @@ elif os.path.exists(rc_file):
 
 # runinfo.txt : runid, numreps, minreads, otu_id1, otu_id2 (percent identity)
 with open("runinfo.txt", "w") as f:
-    for v in [run_id, fmt(numreps), fmt(minreads), fmt(otu1), fmt(otu2)]:
+    for v in [run_id, fmt(numreps), fmt(minreads), fmt_pct(otu1), fmt_pct(otu2)]:
         f.write(f"{v}\n")
 
 #  mapping_<run>.txt : expand primer NAMES to sequences + dictionary fields 
@@ -849,30 +855,59 @@ minreads=${minreads%.*}   # convert to integer
 read -r otu_id1  < <(sed -n '4p' runinfo.txt)
 read -r otu_id2  < <(sed -n '5p' runinfo.txt)
 
-#### Clustering thresholds are percent identity (e.g. 95, 97.7). A value under 50 is probably percent distance
-#### (MAP 1.2.1 and earlier), so offer 100 - value before the run starts.
+#### Clustering thresholds are percent identity (e.g. 95, 97.7). Before the run starts, MAP asks about values that look
+#### like another format: up to 1 = a fraction (0.95 identity or 0.05 distance), under 50 = percent distance (MAP 1.2.1).
+#### Intra-OTU is long reads only (cluster_fast --id); paired-end reads use cluster_unoise and ignore it.
 check_identity() {
-    local col=$1 var=$2 val=${!2} conv reply
+    local col=$1 var=$2 val=${!2} name=${1%% Clustering*} conv alt how reply
+    if [ "$var" = otu_id1 ] && [ "$pe_reads" -eq 1 ]; then
+        [ -n "$val" ] && echo "******** '$col' is for long reads only; ignored for paired-end reads."
+        return 0
+    fi
     if [ -z "$val" ]; then
-        [ "$var" = otu_id1 ] && [ "$pe_reads" -eq 1 ] && return 0   # not used for paired-end reads
         echo "ERROR: '$col' is blank in the parameters file. Enter percent identity (e.g. 97.7)." >&2; exit 1
     fi
     awk -v v="$val" 'BEGIN { exit !(v ~ /^[0-9]+(\.[0-9]+)?$/ && v <= 100) }' \
         || { echo "ERROR: '$col' is '$val'. Enter percent identity, up to 100 (e.g. 97.7)." >&2; exit 1; }
     awk -v v="$val" 'BEGIN { exit !(v < 50) }' || return 0
-    conv=$(awk -v v="$val" 'BEGIN { printf "%g", 100 - v }')
-    if [ -t 0 ]; then
-        printf "\n'%s' is %s, but MAP now expects percent identity (e.g. 97.7, not 2.3).\nUse %s as %s percent identity? [Y/n]: " "$col" "$val" "$conv" "${col%% Clustering*}"
-        read -r reply
-        case "$reply" in
-            [Nn]*) echo "Aborting. Enter percent identity for '$col' in the parameters file." >&2; exit 1 ;;
-            *) printf -v "$var" '%s' "$conv"; echo "******** Using $conv as ${col%% Clustering*} percent identity." ;;
-        esac
+    alt=$(awk -v v="$val" 'BEGIN { printf "%g", 100 - v }')
+    if awk -v v="$val" 'BEGIN { exit !(v > 0 && v <= 1) }'; then
+        if awk -v v="$val" 'BEGIN { exit !(v >= 0.5) }'; then
+            conv=$(awk -v v="$val" 'BEGIN { printf "%g", v * 100 }'); how="a fraction identity"
+        else
+            conv=$(awk -v v="$val" 'BEGIN { printf "%g", (1 - v) * 100 }'); how="a fraction distance"
+        fi
+        if [ -t 0 ]; then
+            printf "\n'%s' is %s, but MAP expects percent identity (e.g. 97.7).\n" "$col" "$val"
+            printf "  1) Use %s (%s read as %s)\n  2) Use %s (%s read as percent distance: 100 - %s)\n  3) Stop\n" \
+                "$conv" "$val" "$how" "$alt" "$val" "$val"
+            printf "%s percent identity, choose [1]: " "$name"
+            read -r reply
+            case "$reply" in
+                ""|1) ;;
+                2) conv=$alt ;;
+                *) echo "Stopping. Enter percent identity for '$col' in the parameters file." >&2; exit 1 ;;
+            esac
+        else
+            echo "ERROR: '$col' is $val, but MAP expects percent identity (probably $conv, as $val looks like $how)." >&2
+            echo "       Fix the parameters file (not asking because this run has no terminal attached)." >&2
+            exit 1
+        fi
     else
-        echo "ERROR: '$col' is $val, but MAP now expects percent identity (e.g. $conv instead of $val)." >&2
-        echo "       Fix the parameters file (not asking because this run has no terminal attached)." >&2
-        exit 1
+        conv=$alt
+        if [ -t 0 ]; then
+            printf "\n'%s' is %s, but MAP now expects percent identity (e.g. 97.7, not 2.3).\nUse %s as %s percent identity? [Y/n]: " "$col" "$val" "$conv" "$name"
+            read -r reply
+            case "$reply" in
+                [Nn]*) echo "Stopping. Enter percent identity for '$col' in the parameters file." >&2; exit 1 ;;
+            esac
+        else
+            echo "ERROR: '$col' is $val, but MAP now expects percent identity (e.g. $conv instead of $val)." >&2
+            echo "       Fix the parameters file (not asking because this run has no terminal attached)." >&2
+            exit 1
+        fi
     fi
+    printf -v "$var" '%s' "$conv"; echo "******** Using $conv as $name percent identity."
 }
 check_identity "Intra-OTU Clustering Threshold" otu_id1
 check_identity "Inter-OTU Clustering Threshold" otu_id2
