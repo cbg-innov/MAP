@@ -83,6 +83,10 @@ micromamba run -n map bash /MAP/SCRIPTS/MAP.sh
     --overwrite
     --no_update_check
     --sintax_cutoff '$sintax_cutoff'
+#if str($top_hit_cond.top_hit) == 'yes'
+    --top_hit
+    --top_hit_id '$top_hit_cond.top_hit_id'
+#end if
 #if str($advanced.customize) == 'yes'
     --umi_overlap_min '$advanced.umi_overlap_min'
     --primer_overlap_min '$advanced.primer_overlap_min'
@@ -162,6 +166,20 @@ cp map_wd/output/Individual_Raw_Fastq_Files.tar.gz raw_fastqs.tar.gz
         <param name="sintax_cutoff" type="float" value="0.6" min="0" max="1"
                label="SINTAX confidence cutoff (--sintax_cutoff)"
                help="Ranks assigned with lower confidence are left blank. Per-rank confidences are reported either way."/>
+
+        <conditional name="top_hit_cond">
+            <param name="top_hit" type="select" label="Top reference hit per OTU (--top_hit)"
+                   help="Adds the closest sequence in the reference library to each OTU, with % identity, overlap and its taxonomy, as the last columns of the results tables. Any marker or length; useful where SINTAX confidences say little, e.g. short eDNA amplicons.">
+                <option value="no" selected="true">No</option>
+                <option value="yes">Yes</option>
+            </param>
+            <when value="no"/>
+            <when value="yes">
+                <param name="top_hit_id" type="float" value="0.7" min="0.01" max="1"
+                       label="Lowest identity reported as a top hit (--top_hit_id)"
+                       help="0-1. OTUs with no reference at or above this identity get blank Top Hit columns."/>
+            </when>
+        </conditional>
 
         <conditional name="advanced">
             <param name="customize" type="select" label="Advanced tuning parameters">
@@ -275,6 +293,8 @@ cp map_wd/output/Individual_Raw_Fastq_Files.tar.gz raw_fastqs.tar.gz
                         <has_text text="BIN_MATCH"/>
                         <!-- BIN taxonomy filled from the library although the index has none -->
                         <has_text_matching expression="BOLD:[A-Z0-9]+\t[^\t]+\t[0-9.]+\t[0-9]+\tAnimalia\tArthropoda"/>
+                        <!-- Top reference hit is off by default: no Top Hit columns -->
+                        <not_has_text text="Top_Hit"/>
                     </assert_contents>
                 </element>
             </output_collection>
@@ -313,11 +333,25 @@ cp map_wd/output/Individual_Raw_Fastq_Files.tar.gz raw_fastqs.tar.gz
             <conditional name="bin_cond">
                 <param name="bin_mode" value="build"/>
             </conditional>
+            <conditional name="top_hit_cond">
+                <param name="top_hit" value="yes"/>
+                <param name="top_hit_id" value="0.8"/>
+            </conditional>
             <output_collection name="by_sample" type="list" count="1">
                 <element name="PHAUS_1K_COI-5P_658">
                     <assert_contents>
                         <has_text text="BOLD:"/>
                         <has_text text="BIN_MATCH"/>
+                        <!-- Top Hit columns appended last: ID, %ID, overlap, coverage, mismatches, gap opens, taxonomy -->
+                        <has_text_matching expression="Top_Hit_ID\tTop_Hit_%ID\tTop_Hit_Overlap_\(bp\)\tTop_Hit_Query_Coverage_\(%\)\tTop_Hit_Mismatches\tTop_Hit_Gap_Opens\tTop_Hit_Kingdom"/>
+                        <has_text_matching expression="\|BOLD:[A-Z0-9]+\t[0-9.]+\t[0-9]+\t[0-9.]+\t[0-9]+\t[0-9]+\tAnimalia\tArthropoda"/>
+                    </assert_contents>
+                </element>
+            </output_collection>
+            <output_collection name="by_replicate" type="list" count="1">
+                <element name="PHAUS_1K_COI-5P_658">
+                    <assert_contents>
+                        <has_text text="Top_Hit_Species"/>
                     </assert_contents>
                 </element>
             </output_collection>
@@ -376,6 +410,14 @@ taxonomy (the *BIN Kingdom* to *BIN Species* columns) from the COI reference lib
 you supply. The index and the library can come from different BOLDistilled releases;
 records missing from the library then keep their BIN with blank BIN taxonomy, so methods
 sections should list both releases.
+
+**Top reference hit (optional).** SINTAX confidences say how consistently an OTU points to
+a taxon, not how close the nearest reference is. *Top reference hit per OTU* searches each OTU
+against the reference library you supply (VSEARCH ``--usearch_global``) and appends *Top Hit*
+columns to the results tables: reference ID, % identity, overlap (bp), query coverage (%),
+mismatches, gap openings and the reference's taxonomy. It works for any marker and length.
+VSEARCH indexes the library in memory, about 4.5 times the FASTA size (about 7 GB for the
+full BOLDistilled COI library). The HTML report does not show these columns.
 
 **Outputs**
 
