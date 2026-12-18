@@ -110,6 +110,10 @@ BIN_maxaccepts=32 #parameter to feed VSEARCH's usearch_global command.
 BIN_maxhits=3 #parameter to feed VSEARCH's usearch_global command.
 BIN_maxrejects=256 #parameter to feed VSEARCH's usearch_global command.
 
+#### IV. Top reference hit (optional)
+top_hit=0 # --top_hit adds the closest reference sequence, % identity and overlap for each OTU as the last columns of the results tables
+top_hit_id=0.7 # lowest identity (0-1) reported as a top hit
+
 mem_per_job=auto #memory useage per parallel job. 'auto' estimates RAM needs from the largest individual file (i.e., a sample). Enter a number (in GB) to override 'auto' estimate.
 mem_per_job_mult=6 # Safety multiplier applied to the largest sample file when estimating.
 
@@ -290,6 +294,14 @@ while [[ $# -gt 0 ]]; do
         BIN_maxrejects="$2"
         shift 2
         ;;
+    --top_hit)
+        top_hit=1
+        shift
+        ;;
+    --top_hit_id)
+        top_hit_id="$2"
+        shift 2
+        ;;
     *)
         echo "Unknown option: $1" 
         exit 1 
@@ -304,6 +316,11 @@ if ! [[ "$mem_per_job_mult" =~ ^[1-9][0-9]*$ ]]; then
 fi
 if ! [[ "$sintax_randseed" =~ ^[0-9]+$ ]]; then
     echo "ERROR: --sintax_randseed must be a whole number; 0 (default) leaves SINTAX unseeded (got '$sintax_randseed')." >&2
+    exit 1
+fi
+
+if ! awk -v v="$top_hit_id" 'BEGIN { exit !(v ~ /^(0?\.[0-9]+|1(\.0*)?)$/ && v > 0) }'; then
+    echo "ERROR: --top_hit_id must be a number above 0 and up to 1, e.g. 0.7 (got '$top_hit_id')." >&2
     exit 1
 fi
 
@@ -365,6 +382,7 @@ echo "Sintax cutoff: $sintax_cutoff"
 echo "Using paired-end reads: $([ "$pe_reads" -eq 1 ] && echo on || echo off)"
 echo "Saving OTU component reads: $([ "$componentreads" -eq 1 ] && echo on || echo off)"
 echo "Illumina chimera screen: $([ "$Ill_chimera_check" -eq 1 ] && echo on || echo off)"
+echo "Top reference hit columns: $([ "$top_hit" -eq 1 ] && echo "on (identity >= $top_hit_id)" || echo off)"
 
 #######################################################################
 ############################# FUNCTIONS ###############################
@@ -1956,6 +1974,15 @@ EOF
 
         #### Tidy up directory
         rm params.yaml temp_mapping*.txt
+    fi
+
+    #### Optional add-on (--top_hit): closest reference hit per OTU, appended as the last columns of the finished
+    #### results (Excel + TSV). A failure here leaves the results as they were and does not stop the run.
+    if [ "$top_hit" -eq 1 ]; then
+        echo -e "******** Adding top reference hits (--top_hit)..."
+        python "$scripts_dir/8-MAP_top_hits.py" --ref "$db_path" --results_dir . --in_place \
+            --min_id "$top_hit_id" --threads "$cores" --hits_table "${runid}_${marker}_${ampsize}bp_TopHits_vsearch.tsv" \
+            || echo "WARNING: --top_hit failed for ${dirname}; its results are complete but have no Top Hit columns." >&2
     fi
 
     #### Tidy up directory and move back to main working directory

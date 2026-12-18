@@ -299,6 +299,8 @@ Override paths and advanced parameters at run time (defaults shown):
 | `--BIN_maxaccepts` | `32` | Parameter fed to VSEARCH's `usearch_global` command. |
 | `--BIN_maxrejects` | `256` | Parameter fed to VSEARCH's `usearch_global` command. |
 | `--BIN_maxhits` | `3` | Parameter fed to VSEARCH's `usearch_global` command. |
+| `--top_hit` | [off] | Adds the closest reference sequence for each OTU, with % identity and overlap, as the last columns of the results tables (any marker or length). Searches every OTU consensus sequence against the marker's reference library (VSEARCH `--usearch_global`, plus strand) and appends these columns to the end of *By Sample* and *By Replicate* Excel and TSV files. Recommended for short expected amplicon lengths (e.g., eDNA studies). |
+| `--top_hit_id` | `0.7` | Lowest identity (0–1) reported as a top hit with `--top_hit`. OTUs with no reference at or above it get blank Top Hit columns. |
 | `--sintax_randseed` | `0` [off] | Positive whole number that seeds SINTAX's bootstrap, so taxonomy confidences are identical between runs with the same seed. When set, SINTAX runs on 1 thread in order to provide reproducible results, so this step takes longer. `0` keeps SINTAX unseeded and multithreaded. |
 | `--overwrite` | [off] | Include flag if you want to replace the contents of the `output/` directory | 
 
